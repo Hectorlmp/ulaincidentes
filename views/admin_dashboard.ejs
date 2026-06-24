@@ -1,0 +1,1259 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Portal de Gestión - Ulagos Incidencias</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <!-- Encabezado con información de sesión y rol -->
+    <header>
+        <div class="nav-container">
+            <div class="logo-group">
+                <img src="/img/ulalogo.png" alt="Logo Ulagos" class="logo-image">
+                <div class="logo-text">
+                    <h1>Ulagos Incidencias</h1>
+                    <span>Panel de Gestión</span>
+                </div>
+            </div>
+            <div class="user-nav-info">
+                <div class="user-badge">
+                    <span>👤 <%= usuario.nombre %></span>
+                    <span class="role <%= usuario.rol %>"><%= usuario.rol %></span>
+                </div>
+                <a href="/logout" class="btn-logout">Cerrar Sesión</a>
+            </div>
+        </div>
+    </header>
+
+    <div class="container">
+        
+        <!-- Mensajes de retroalimentación para acciones de administración -->
+        <% if (typeof errorMsg !== 'undefined' && errorMsg) { %>
+            <div class="alert-error">
+                <span>⚠️ Error:</span> <%= errorMsg %>
+            </div>
+        <% } %>
+        <% if (typeof successMsg !== 'undefined' && successMsg) { %>
+            <div class="alert-success">
+                <%= successMsg %>
+            </div>
+        <% } %>
+
+        <!-- Tarjetas de Métricas Superiores (Rediseño Lagos de Admin) -->
+        <div class="metrics-grid">
+            <div class="metric-card total">
+                <span class="metric-title">Total Incidentes</span>
+                <span class="metric-value" id="metric-total"><%= metrics.total %></span>
+            </div>
+            <div class="metric-card pendientes">
+                <span class="metric-title">Pendientes</span>
+                <span class="metric-value" id="metric-pendientes"><%= metrics.pendientes %></span>
+            </div>
+            <div class="metric-card proceso">
+                <span class="metric-title">En Proceso</span>
+                <span class="metric-value" id="metric-proceso"><%= metrics.proceso %></span>
+            </div>
+            <div class="metric-card resueltos">
+                <span class="metric-title">Resueltos</span>
+                <span class="metric-value" id="metric-resueltos"><%= metrics.resueltos %></span>
+            </div>
+        </div>
+
+        <!-- Si el usuario es SuperAdmin, dividimos la pantalla en 2 columnas (Gestión a la derecha). 
+             Si es Funcionario, se despliega a pantalla completa -->
+        <div class="dashboard-layout <%= usuario.rol === 'superadmin' ? 'admin-layout' : 'layout-full' %>">
+            
+            <!-- COLUMNA PRINCIPAL: Tabla Maestra de Incidencias (Visible para SuperAdmin y Funcionario) -->
+            <main class="card">
+                <h3 class="card-title">📋 Lista Maestra de Incidencias en Campus</h3>
+                <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 1.25rem;">
+                    Monitorea los reportes emitidos por los alumnos, filtra por buscador, fechas o estados, y abre el modal de detalles para ver fotografías de evidencia.
+                </p>
+
+                <!-- Barra de Filtros en Tiempo Real (Buscador y Fechas) -->
+                <div class="filter-bar" id="admin-filter-bar">
+                    <div class="filter-input-group">
+                        <input 
+                            type="text" 
+                            id="searchQuery" 
+                            class="form-control" 
+                            placeholder="🔍 Buscar por emisor, asunto o descripción..."
+                            onkeyup="filtrarTabla()"
+                        >
+                    </div>
+                    <% if (usuario.rol === 'superadmin') { %>
+                    <div class="filter-date-group">
+                        <label for="filterSede">Sede:</label>
+                        <select id="filterSede" class="form-control" onchange="filtrarTabla()" style="max-width: 220px; padding: 0.4rem;">
+                            <option value="Todas">Todas las Sedes</option>
+                            <% 
+                                // Agrupar sedes por ciudad para el filtro de superadmin
+                                const sedesPorCiudadFiltro = {};
+                                sedes.forEach(s => {
+                                    if (!sedesPorCiudadFiltro[s.ciudad]) {
+                                        sedesPorCiudadFiltro[s.ciudad] = [];
+                                    }
+                                    sedesPorCiudadFiltro[s.ciudad].push(s);
+                                });
+                                Object.keys(sedesPorCiudadFiltro).forEach(ciudad => {
+                            %>
+                                <optgroup label="Ciudad: <%= ciudad %>">
+                                    <% sedesPorCiudadFiltro[ciudad].forEach(s => { %>
+                                        <option value="<%= s.nombre %>"><%= s.nombre %></option>
+                                    <% }); %>
+                                </optgroup>
+                            <% }); %>
+                        </select>
+                    </div>
+                    <% } %>
+                    <div class="filter-date-group">
+                        <label for="dateFrom">Desde:</label>
+                        <input type="date" id="dateFrom" class="form-control" onchange="filtrarTabla()">
+                    </div>
+                    <div class="filter-date-group">
+                        <label for="dateTo">Hasta:</label>
+                        <input type="date" id="dateTo" class="form-control" onchange="filtrarTabla()">
+                    </div>
+                </div>
+
+                <!-- Pestañas de Filtrado de Estado (Lista General, Pendientes, Completados, Analíticas) -->
+                <div class="tabs">
+                    <button type="button" class="tab-btn active" id="tab-all" onclick="filtrarEstado('Todos')">
+                        Lista General
+                    </button>
+                    <button type="button" class="tab-btn" id="tab-pendientes" onclick="filtrarEstado('Pendiente')">
+                        ⚠️ Pendientes
+                    </button>
+                    <button type="button" class="tab-btn" id="tab-completados" onclick="filtrarEstado('Completados')">
+                        ✅ Completados
+                    </button>
+                    <button type="button" class="tab-btn" id="tab-analytics" onclick="mostrarSeccionAnaliticas()">
+                        📊 Analíticas de Fallas
+                    </button>
+                </div>
+
+                <div class="table-container" id="admin-table-container">
+                    <table id="incidentsTable">
+                        <thead>
+                            <tr>
+                                <th>Folio</th>
+                                <th>Fecha / Hora</th>
+                                <th>Emisor</th>
+                                <th>Incidencia / Área</th>
+                                <th>Prioridad</th>
+                                <th>Estado</th>
+                                <th>Acción</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% if (incidencias.length === 0) { %>
+                                <tr class="no-data-row">
+                                    <td colspan="7" class="no-data">
+                                        No hay registros de incidencias ingresadas en el sistema.
+                                    </td>
+                                </tr>
+                            <% } else { %>
+                                <% incidencias.forEach(inc => { %>
+                                    <!-- Guardamos los datos de filtrado como atributos 'data-' en la fila -->
+                                    <tr 
+                                        class="incident-row" 
+                                        id="row-<%= inc.id %>"
+                                        data-emisor="<%= inc.creadorNombre.toLowerCase() %> <%= inc.creadorCorreo.toLowerCase() %>"
+                                        data-asunto="<%= inc.titulo.toLowerCase() %> <%= inc.descripcion.toLowerCase() %> <%= (inc.sede || '').toLowerCase() %>"
+                                        data-estado="<%= inc.estado %>"
+                                        data-fecha="<%= inc.fecha %>"
+                                        data-sede="<%= inc.sede || 'Sede Puerto Montt' %>"
+                                    >
+                                        <td><strong>#<%= String(inc.id).padStart(3, '0') %></strong></td>
+                                        <td>
+                                            <span style="font-size: 0.8rem; color: var(--text-muted);"><%= inc.fecha %></span>
+                                        </td>
+                                        <td>
+                                            <div style="font-weight: 600;"><%= inc.creadorNombre %></div>
+                                            <div style="font-size: 0.75rem; color: var(--text-muted);"><%= inc.creadorCorreo %></div>
+                                        </td>
+                                        <td>
+                                            <div style="font-weight: 600;"><%= inc.titulo %></div>
+                                            <div style="font-size: 0.75rem; color: var(--accent); font-weight: 500;"><%= inc.area %></div>
+                                            <div style="font-size: 0.72rem; color: var(--primary); font-weight: 500; margin-top: 2px;">🏫 <%= inc.sede || 'Sede Puerto Montt' %></div>
+                                        </td>
+                                        <td>
+                                            <span class="badge prioridad-<%= inc.prioridad.toLowerCase() %>">
+                                                <%= inc.prioridad %>
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <!-- Selector dinámico que cambia el estado con intercepción JS para pedir comentario al resolver -->
+                                            <form action="/admin/incidencias/estado" method="POST" class="status-select-form">
+                                                <input type="hidden" name="id" value="<%= inc.id %>">
+                                                <select name="estado" class="status-select" onchange="confirmarEstado(this)">
+                                                    <option value="Pendiente" <%= inc.estado === 'Pendiente' ? 'selected' : '' %>>Pendiente</option>
+                                                    <option value="En Proceso" <%= inc.estado === 'En Proceso' ? 'selected' : '' %>>En Proceso</option>
+                                                    <option value="Resuelto" <%= inc.estado === 'Resuelto' ? 'selected' : '' %>>Resuelto</option>
+                                                </select>
+                                            </form>
+                                        </td>
+                                        <td>
+                                            <button 
+                                                type="button" 
+                                                class="btn btn-primary" 
+                                                id="btn-ver-mas-<%= inc.id %>"
+                                                style="padding: 0.35rem 0.6rem; font-size: 0.8rem; width: auto;"
+                                                onclick="toggleRowDetails('<%= inc.id %>')"
+                                            >
+                                                Ver más
+                                            </button>
+                                        </td>
+                                    </tr>
+                                    <!-- FILA DE DETALLE DESPLEGABLE (ACCORDION DE VISTA PREVIA) -->
+                                    <tr id="details-row-<%= inc.id %>" class="details-row" style="display: none;">
+                                        <td colspan="7">
+                                            <div class="expanded-details-container">
+                                                <div class="expanded-details-grid">
+                                                    <div class="expanded-col">
+                                                        <strong>Descripción del Problema</strong>
+                                                        <div class="expanded-text"><%= inc.descripcion %></div>
+                                                    </div>
+                                                    <div class="expanded-col">
+                                                        <strong>Evidencia Fotográfica</strong>
+                                                        <div class="expanded-photo-wrapper">
+                                                            <% if (inc.foto) { %>
+                                                                <img 
+                                                                    src="/uploads/<%= inc.foto %>" 
+                                                                    alt="Evidencia Folio #<%= String(inc.id).padStart(3, '0') %>" 
+                                                                    class="expanded-photo"
+                                                                    onclick="abrirFotoGrande('/uploads/<%= inc.foto %>')"
+                                                                >
+                                                            <% } else { %>
+                                                                <span style="color: var(--text-muted); font-size: 0.8rem; font-style: italic;">Sin fotografía adjunta</span>
+                                                            <% } %>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div class="expanded-footer-info">
+                                                    <span>🏫 <strong>Sede:</strong> <%= inc.sede || 'Sede Puerto Montt' %></span>
+                                                    <span>•</span>
+                                                    <span>🏷️ <strong>Categoría:</strong> <%= inc.categoria %></span>
+                                                    <span>•</span>
+                                                    <span>📍 <strong>Ubicación:</strong> <%= inc.area %></span>
+                                                    <span>•</span>
+                                                    <span>👤 <strong>Reportante:</strong> <%= inc.creadorNombre %> (<%= inc.creadorCorreo %>)</span>
+                                                </div>
+                                                
+                                                <!-- Línea de tiempo de trazabilidad (Actividad) -->
+                                                <div style="margin-top: 15px; border-top: 1px dashed var(--border-color); padding-top: 12px; text-align: left;">
+                                                    <details class="trazabilidad-details">
+                                                        <summary style="font-size: 0.75rem; color: var(--primary); font-weight: 700; cursor: pointer; text-transform: uppercase; outline: none;">
+                                                            ⏱️ Ver Historial de Cambios (Trazabilidad)
+                                                        </summary>
+                                                        <div class="timeline" style="margin-top: 10px;">
+                                                            <% 
+                                                                const miHistorial = historial.filter(h => h.incidencia_id === inc.id);
+                                                                miHistorial.forEach(h => {
+                                                                    let badgeClass = h.estado_nuevo === 'En Proceso' ? 'proceso' : (h.estado_nuevo === 'Resuelto' ? 'resuelto' : 'pendiente');
+                                                            %>
+                                                                <div class="timeline-item">
+                                                                    <div class="timeline-badge <%= badgeClass %>"></div>
+                                                                    <div class="timeline-content">
+                                                                        <div class="timeline-header">
+                                                                            <span>👤 <strong><%= h.usuario_nombre %></strong></span>
+                                                                            <span>🕒 <%= h.fecha %></span>
+                                                                        </div>
+                                                                        <div class="timeline-text">
+                                                                            Cambio de estado a: <span class="badge <%= badgeClass %>" style="padding: 1px 3px; font-size: 0.65rem;"><%= h.estado_nuevo %></span>
+                                                                            <div style="margin-top: 2px; color: var(--text-main);"><%= h.comentario %></div>
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                            <% }); %>
+                                                        </div>
+                                                    </details>
+                                                </div>
+
+                                                <% if (inc.comentario_cierre) { %>
+                                                    <div class="expanded-closure-box">
+                                                        <strong>✅ Mensaje de Cierre:</strong> <%= inc.comentario_cierre %>
+                                                        <% if (inc.resuelto_por) { %>
+                                                            <small>Atendido por: <strong><%= inc.resuelto_por %></strong></small>
+                                                        <% } %>
+                                                    </div>
+                                                <% } %>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <% }); %>
+                            <% } %>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="pagination-container" id="admin-incidents-pagination"></div>
+
+                <!-- CONTENEDOR DE ANALÍTICAS Y ESTADÍSTICAS DE FALLAS -->
+                <div id="analytics-section" style="display: none; margin-top: 1rem;">
+                    <div class="analytics-container">
+                        
+                        <!-- Tarjeta: Áreas Críticas (Ubicaciones) -->
+                        <div class="analytics-card">
+                            <h4 class="analytics-card-title">📍 Ubicaciones con Más Reportes</h4>
+                            <% if (areasStats.length === 0) { %>
+                                <div class="analytics-no-data">No hay suficientes datos para generar estadísticas de ubicación.</div>
+                            <% } else { %>
+                                <div class="chart-bar-group">
+                                    <% 
+                                        let totalAreaCount = areasStats.reduce((sum, item) => sum + item.count, 0);
+                                    %>
+                                    <% areasStats.forEach(item => { 
+                                        let percent = totalAreaCount > 0 ? Math.round((item.count / totalAreaCount) * 100) : 0;
+                                    %>
+                                        <div class="chart-bar-row">
+                                            <div class="chart-bar-info">
+                                                <span class="chart-bar-label"><%= item.area %></span>
+                                                <span class="chart-bar-value"><%= item.count %> <%= item.count === 1 ? 'reporte' : 'reportes' %> (<%= percent %>%)</span>
+                                            </div>
+                                            <div class="chart-bar-container">
+                                                <div class="chart-bar-fill" style="width: <%= percent %>%;"></div>
+                                            </div>
+                                        </div>
+                                    <% }); %>
+                                </div>
+                            <% } %>
+                        </div>
+
+                        <!-- Tarjeta: Categorías Comunes -->
+                        <div class="analytics-card">
+                            <h4 class="analytics-card-title">🏷️ Tipos de Incidencia Comunes</h4>
+                            <% if (categoriasStats.length === 0) { %>
+                                <div class="analytics-no-data">No hay suficientes datos para generar estadísticas de categorías.</div>
+                            <% } else { %>
+                                <div class="chart-bar-group">
+                                    <% 
+                                        let totalCatCount = categoriasStats.reduce((sum, item) => sum + item.count, 0);
+                                    %>
+                                    <% categoriasStats.forEach(item => { 
+                                        let percent = totalCatCount > 0 ? Math.round((item.count / totalCatCount) * 100) : 0;
+                                    %>
+                                        <div class="chart-bar-row">
+                                            <div class="chart-bar-info">
+                                                <span class="chart-bar-label"><%= item.categoria %></span>
+                                                <span class="chart-bar-value"><%= item.count %> <%= item.count === 1 ? 'reporte' : 'reportes' %> (<%= percent %>%)</span>
+                                            </div>
+                                            <div class="chart-bar-container">
+                                                <div class="chart-bar-fill" style="width: <%= percent %>%; background-color: var(--accent);"></div>
+                                            </div>
+                                        </div>
+                                    <% }); %>
+                                </div>
+                            <% } %>
+                        </div>
+
+                        <!-- Tarjeta: Distribución por Prioridad (Ancho completo) -->
+                        <div class="analytics-card analytics-full-width">
+                            <h4 class="analytics-card-title">⚡ Distribución por Nivel de Prioridad</h4>
+                            <% if (prioridadesStats.length === 0) { %>
+                                <div class="analytics-no-data">No hay datos de prioridades registrados.</div>
+                            <% } else { %>
+                                <div class="chart-bar-group">
+                                    <% 
+                                        let totalPrioCount = prioridadesStats.reduce((sum, item) => sum + item.count, 0);
+                                    %>
+                                    <% prioridadesStats.forEach(item => { 
+                                        let percent = totalPrioCount > 0 ? Math.round((item.count / totalPrioCount) * 100) : 0;
+                                        let prioClass = 'priority-' + item.prioridad.toLowerCase();
+                                    %>
+                                        <div class="chart-bar-row">
+                                            <div class="chart-bar-info">
+                                                <span class="chart-bar-label"><%= item.prioridad %></span>
+                                                <span class="chart-bar-value"><%= item.count %> <%= item.count === 1 ? 'reporte' : 'reportes' %> (<%= percent %>%)</span>
+                                            </div>
+                                            <div class="chart-bar-container">
+                                                <div class="chart-bar-fill <%= prioClass %>" style="width: <%= percent %>%;"></div>
+                                            </div>
+                                        </div>
+                                    <% }); %>
+                                </div>
+                            <% } %>
+                        </div>
+
+                    </div>
+                </div>
+            </main>
+
+            <!-- COLUMNA LATERAL: Herramientas de SuperAdmin (RBAC - Solo visible para SuperAdmin) -->
+            <% if (usuario.rol === 'superadmin') { %>
+                <aside style="display: flex; flex-direction: column; gap: 2rem;">
+                    
+                    <!-- Formulario de Registro de Nuevos Usuarios -->
+                    <div class="card">
+                        <h3 class="card-title">➕ Registrar Nuevo Usuario</h3>
+                        <form action="/admin/usuarios" method="POST">
+                            <div class="form-group">
+                                <label for="reg-nombre">Nombre Completo</label>
+                                <input type="text" id="reg-nombre" name="nombre" class="form-control" placeholder="Ej: Juan Pérez" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="reg-correo">Correo Electrónico</label>
+                                <input type="email" id="reg-correo" name="correo" class="form-control" placeholder="usuario@ulagos.cl" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="reg-contrasena">Contraseña</label>
+                                <input type="password" id="reg-contrasena" name="contrasena" class="form-control" placeholder="••••" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="reg-rol">Rol asignado</label>
+                                <select id="reg-rol" name="rol" class="form-control" required>
+                                    <option value="estudiante">Estudiante</option>
+                                    <option value="funcionario">Funcionario (Soporte TI)</option>
+                                    <option value="superadmin">SuperAdmin (Maestro)</option>
+                                </select>
+                            </div>
+
+                            <!-- Selector de Sede agrupado por ciudad -->
+                            <div class="form-group" id="reg-sede-group" style="display: none;">
+                                <label for="reg-sede">Sede Asignada (Solo Funcionario)</label>
+                                <select id="reg-sede" name="sede" class="form-control">
+                                    <option value="" disabled selected>-- Seleccione la sede --</option>
+                                    <% 
+                                        // Agrupar sedes por ciudad
+                                        const sedesPorCiudadAdmin = {};
+                                        sedes.forEach(s => {
+                                            if (!sedesPorCiudadAdmin[s.ciudad]) {
+                                                sedesPorCiudadAdmin[s.ciudad] = [];
+                                            }
+                                            sedesPorCiudadAdmin[s.ciudad].push(s);
+                                        });
+                                        Object.keys(sedesPorCiudadAdmin).forEach(ciudad => {
+                                    %>
+                                        <optgroup label="Ciudad: <%= ciudad %>">
+                                            <% sedesPorCiudadAdmin[ciudad].forEach(s => { %>
+                                                <option value="<%= s.nombre %>"><%= s.nombre %> (<%= s.direccion %>)</option>
+                                            <% }); %>
+                                        </optgroup>
+                                    <% }); %>
+                                </select>
+                            </div>
+
+                            <button type="submit" class="btn btn-primary">Crear Cuenta</button>
+                        </form>
+                    </div>
+
+                    <!-- Gestión de Categorías (Tipos de Incidencias) -->
+                    <div class="card">
+                        <h3 class="card-title">🏷️ Catálogo de Categorías</h3>
+                        
+                        <!-- Formulario para agregar -->
+                        <form action="/admin/categorias" method="POST" style="margin-bottom: 1.5rem;">
+                            <div class="form-group">
+                                <label for="cat-nombre">Nueva Categoría</label>
+                                <input type="text" id="cat-nombre" name="nombre" class="form-control" placeholder="Ej: Eléctrica, Redes" required>
+                            </div>
+                            <button type="submit" class="btn btn-accent">Agregar</button>
+                        </form>
+
+                        <!-- Lista con opción de eliminar -->
+                        <ul class="abm-list">
+                            <% categorias.forEach(cat => { %>
+                                <li class="abm-item">
+                                    <span><%= cat.nombre %></span>
+                                    <form action="/admin/categorias/delete" method="POST" style="display:inline;">
+                                        <input type="hidden" name="id" value="<%= cat.id %>">
+                                        <button type="submit" class="btn-danger-sm" onclick="return confirm('¿Seguro que deseas eliminar la categoría: <%= cat.nombre %>?')">
+                                            Eliminar
+                                        </button>
+                                    </form>
+                                </li>
+                            <% }); %>
+                        </ul>
+                    </div>
+
+                    <!-- Gestión de Áreas (Ubicaciones del Campus) -->
+                    <div class="card">
+                        <h3 class="card-title">📍 Ubicaciones (Áreas)</h3>
+                        
+                        <!-- Formulario para agregar -->
+                        <form action="/admin/areas" method="POST" style="margin-bottom: 1.5rem;">
+                            <div class="form-group">
+                                <label for="area-nombre">Nueva Ubicación</label>
+                                <input type="text" id="area-nombre" name="nombre" class="form-control" placeholder="Ej: Biblioteca Sede, Gimnasio" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="area-sede">Sede / Campus Asociado</label>
+                                <select id="area-sede" name="sede_nombre" class="form-control" required>
+                                    <option value="" disabled selected>-- Seleccione la sede --</option>
+                                    <option value="Global">Global (Todas las sedes)</option>
+                                    <% sedes.forEach(s => { %>
+                                        <option value="<%= s.nombre %>"><%= s.nombre %></option>
+                                    <% }); %>
+                                </select>
+                            </div>
+                            <button type="submit" class="btn btn-accent">Agregar</button>
+                        </form>
+
+                        <!-- Lista con opción de eliminar -->
+                        <ul class="abm-list">
+                            <% areas.forEach(ar => { %>
+                                <li class="abm-item">
+                                    <span><%= ar.nombre %> <small style="color: var(--primary); font-weight: 500;">(<%= ar.sede_nombre || 'Global' %>)</small></span>
+                                    <div style="display: flex; gap: 0.5rem; align-items: center;">
+                                        <button type="button" class="btn btn-primary" style="padding: 0.2rem 0.4rem; font-size: 0.75rem; width: auto; font-weight: 500; margin: 0;" onclick="abrirEditAreaModal('<%= ar.id %>', '<%= ar.nombre %>', '<%= ar.sede_nombre || 'Global' %>')">
+                                            Editar
+                                        </button>
+                                        <form action="/admin/areas/delete" method="POST" style="display:inline; margin: 0;">
+                                            <input type="hidden" name="id" value="<%= ar.id %>">
+                                            <button type="submit" class="btn-danger-sm" onclick="return confirm('¿Seguro que deseas eliminar la ubicación: <%= ar.nombre %>?')">
+                                                Eliminar
+                                            </button>
+                                        </form>
+                                    </div>
+                                </li>
+                            <% }); %>
+                        </ul>
+                    </div>
+
+                    <!-- Gestión de Sedes (Campus) -->
+                    <div class="card">
+                        <h3 class="card-title">🏫 Sedes (Campus)</h3>
+                        
+                        <!-- Formulario para agregar sede -->
+                        <form action="/admin/sedes" method="POST" style="margin-bottom: 1.5rem;">
+                            <div class="form-group">
+                                <label for="sede-nombre">Nombre de la Sede</label>
+                                <input type="text" id="sede-nombre" name="nombre" class="form-control" placeholder="Ej: Sede Osorno" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="sede-ciudad">Ciudad</label>
+                                <input type="text" id="sede-ciudad" name="ciudad" class="form-control" placeholder="Ej: Osorno" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="sede-direccion">Dirección</label>
+                                <input type="text" id="sede-direccion" name="direccion" class="form-control" placeholder="Ej: Avenida Fuchslocher 1305" required>
+                            </div>
+                            <button type="submit" class="btn btn-accent">Agregar Sede</button>
+                        </form>
+
+                        <!-- Lista de sedes -->
+                        <ul class="abm-list">
+                            <% sedes.forEach(s => { %>
+                                <li class="abm-item" style="flex-direction: column; align-items: stretch; gap: 8px;">
+                                    <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+                                        <div>
+                                            <strong><%= s.nombre %></strong>
+                                            <div style="font-size: 0.75rem; color: var(--text-muted);"><%= s.ciudad %> - <%= s.direccion %></div>
+                                        </div>
+                                    </div>
+                                    <div style="display: flex; gap: 5px; justify-content: flex-end;">
+                                        <button type="button" class="btn btn-primary" style="padding: 0.2rem 0.4rem; font-size: 0.75rem; width: auto; font-weight: 500;" onclick="abrirEditSedeModal('<%= s.id %>', '<%= s.nombre %>', '<%= s.ciudad %>', '<%= s.direccion %>')">
+                                            Editar
+                                        </button>
+                                        <form action="/admin/sedes/delete" method="POST" style="display:inline;">
+                                            <input type="hidden" name="id" value="<%= s.id %>">
+                                            <button type="submit" class="btn-danger-sm" style="padding: 0.2rem 0.4rem;" onclick="return confirm('¿Seguro que deseas eliminar la sede: <%= s.nombre %>?')">
+                                                Eliminar
+                                            </button>
+                                        </form>
+                                    </div>
+                                </li>
+                            <% }); %>
+                        </ul>
+                    </div>
+
+                </aside>
+            <% } %>
+
+        </div>
+
+        <% if (usuario.rol === 'superadmin') { %>
+            <!-- Tabla de Usuarios Registrados (Nueva Mejora de SuperAdmin) -->
+            <div class="card" style="margin-top: 2rem;">
+                <h3 class="card-title">👥 Usuarios Registrados</h3>
+                
+                <div class="form-group" style="margin-bottom: 0.75rem;">
+                    <input 
+                        type="text" 
+                        id="searchUserQuery" 
+                        class="form-control" 
+                        placeholder="🔍 Buscar por nombre o correo..."
+                        onkeyup="filtrarUsuarios()"
+                    >
+                </div>
+
+                <div class="table-container">
+                    <table id="registeredUsersTable" style="font-size: 0.8rem;">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Nombre / Correo</th>
+                                <th>Rol</th>
+                                <th>Sede Asignada</th>
+                                <th>Acción</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% usuariosLista.forEach(user => { %>
+                                <tr class="user-row" data-nombre="<%= user.nombre.toLowerCase() %>" data-correo="<%= user.correo.toLowerCase() %>">
+                                    <td><strong>#<%= user.id %></strong></td>
+                                    <td>
+                                        <div style="font-weight:600;"><%= user.nombre %></div>
+                                        <div style="font-size: 0.75rem; color: var(--text-muted);"><%= user.correo %></div>
+                                    </td>
+                                    <td>
+                                        <span class="role <%= user.rol %>" style="font-size: 0.65rem; padding: 2px 4px; border-radius: 2px; font-weight:700;">
+                                            <%= user.rol %>
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <% if (user.rol === 'funcionario') { %>
+                                            <span style="font-weight:600; color: var(--primary);"><%= user.sede || 'Sin Sede' %></span>
+                                        <% } else if (user.rol === 'superadmin') { %>
+                                            <span style="color: var(--text-muted); font-style: italic;">Todas</span>
+                                        <% } else { %>
+                                            <span style="color: var(--text-muted);">—</span>
+                                        <% } %>
+                                    </td>
+                                    <td>
+                                        <% if (user.id !== usuario.id) { %>
+                                            <form action="/admin/usuarios/delete" method="POST" style="display:inline;">
+                                                <input type="hidden" name="id" value="<%= user.id %>">
+                                                <button type="submit" class="btn-danger-sm" onclick="return confirm('¿Seguro que deseas eliminar al usuario: <%= user.nombre %>?')">
+                                                    Eliminar
+                                                </button>
+                                            </form>
+                                        <% } else { %>
+                                            <span style="color: var(--text-muted); font-size: 0.75rem; font-style: italic;">(Tú)</span>
+                                        <% } %>
+                                    </td>
+                                </tr>
+                            <% }); %>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="pagination-container" id="admin-users-pagination"></div>
+            </div>
+        <% } %>
+
+    </div>
+
+    <!-- ==========================================
+       MODAL PARA VER FOTO GRANDE
+       ========================================== -->
+    <div id="photoModal" class="modal-overlay">
+        <div class="modal-card" style="max-width: 500px;">
+            <div class="modal-header">
+                <h4>🖼️ Evidencia Adjunta</h4>
+                <button type="button" class="modal-close" onclick="cerrarFotoGrande()">&times;</button>
+            </div>
+            <div class="modal-body text-center">
+                <img id="photoModalImg" src="" alt="Evidencia Ampliada" style="max-width: 100%; max-height: 400px; border-radius: 8px; border: 1px solid var(--border-color); box-shadow: var(--shadow-lg);">
+            </div>
+        </div>
+    </div>
+
+    <!-- ==========================================
+       MODAL PARA EDITAR SEDE
+       ========================================== -->
+    <div id="editSedeModal" class="modal-overlay">
+        <div class="modal-card" style="max-width: 450px;">
+            <div class="modal-header">
+                <h4>✏️ Editar Sede</h4>
+                <button type="button" class="modal-close" onclick="cerrarEditSedeModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <form action="/admin/sedes/edit" method="POST">
+                    <input type="hidden" name="id" id="edit-sede-id">
+                    <div class="form-group">
+                        <label for="edit-sede-nombre">Nombre de la Sede</label>
+                        <input type="text" id="edit-sede-nombre" name="nombre" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-sede-ciudad">Ciudad</label>
+                        <input type="text" id="edit-sede-ciudad" name="ciudad" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-sede-direccion">Dirección</label>
+                        <input type="text" id="edit-sede-direccion" name="direccion" class="form-control" required>
+                    </div>
+                    <div style="display: flex; gap: 1rem; margin-top: 1.5rem;">
+                        <button type="button" class="btn" style="background: #f1f5f9; color: var(--text-main); border: 1px solid var(--border-color);" onclick="cerrarEditSedeModal()">
+                            Cancelar
+                        </button>
+                        <button type="submit" class="btn btn-accent">
+                            Guardar Cambios
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==========================================
+       MODAL PARA EDITAR AREA (UBICACIÓN)
+       ========================================== -->
+    <div id="editAreaModal" class="modal-overlay">
+        <div class="modal-card" style="max-width: 450px;">
+            <div class="modal-header">
+                <h4>✏️ Editar Ubicación (Área)</h4>
+                <button type="button" class="modal-close" onclick="cerrarEditAreaModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <form action="/admin/areas/edit" method="POST">
+                    <input type="hidden" name="id" id="edit-area-id">
+                    <div class="form-group">
+                        <label for="edit-area-nombre">Nombre de la Ubicación</label>
+                        <input type="text" id="edit-area-nombre" name="nombre" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-area-sede">Sede / Campus Asociado</label>
+                        <select id="edit-area-sede" name="sede_nombre" class="form-control" required>
+                            <option value="Global">Global (Todas las sedes)</option>
+                            <% sedes.forEach(s => { %>
+                                <option value="<%= s.nombre %>"><%= s.nombre %></option>
+                            <% }); %>
+                        </select>
+                    </div>
+                    <div style="display: flex; gap: 1rem; margin-top: 1.5rem;">
+                        <button type="button" class="btn" style="background: #f1f5f9; color: var(--text-main); border: 1px solid var(--border-color);" onclick="cerrarEditAreaModal()">
+                            Cancelar
+                        </button>
+                        <button type="submit" class="btn btn-accent">
+                            Guardar Cambios
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==========================================
+       MODAL DE RESOLUCIÓN (FORMULARIO PARA COMENTARIO DE CIERRE WEB)
+       ========================================== -->
+    <div id="resolveModal" class="modal-overlay">
+        <div class="modal-card" style="max-width: 450px;">
+            <div class="modal-header">
+                <h4>📢 Resolver Incidencia <span id="res-folio-title" style="color: var(--accent); font-weight: 800;"></span></h4>
+                <button type="button" class="modal-close" onclick="cancelarResolucion()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <form id="resolveForm" action="/admin/incidencias/estado" method="POST">
+                    <input type="hidden" name="id" id="resolve-inc-id">
+                    <input type="hidden" name="estado" value="Resuelto">
+                    
+                    <div class="form-group">
+                        <label for="resolve-comentario">Comentario de Cierre para el Estudiante</label>
+                        <textarea 
+                            id="resolve-comentario" 
+                            name="comentario_cierre" 
+                            class="form-control" 
+                            placeholder="Ej: Se ha cambiado el proyector defectuoso en la sala y se comprobó su funcionamiento correcto." 
+                            rows="4"
+                            required
+                        ></textarea>
+                        <span style="font-size: 0.75rem; color: var(--text-muted); display: block; margin-top: 4px;">
+                            Este mensaje se enviará al alumno y se guardará en su historial.
+                        </span>
+                    </div>
+
+                    <div style="display: flex; gap: 1rem; margin-top: 1.5rem;">
+                        <button type="button" class="btn" style="background: #f1f5f9; color: var(--text-main); border: 1px solid var(--border-color);" onclick="cancelarResolucion()">
+                            Cancelar
+                        </button>
+                        <button type="submit" class="btn btn-accent">
+                            Confirmar y Resolver
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==========================================
+       JAVASCRIPT CLIENT-SIDE: TABS, FILTRADO Y ACORDEÓN
+       ========================================== -->
+    <script>
+        const photoModal = document.getElementById('photoModal');
+        const photoModalImg = document.getElementById('photoModalImg');
+        const resolveModal = document.getElementById('resolveModal');
+        const editSedeModal = document.getElementById('editSedeModal');
+        const editAreaModal = document.getElementById('editAreaModal');
+        let filtroEstadoActivo = 'Todos';
+        let activeSelectElement = null;
+
+        const paginacionAdmin = { currentPage: 1 };
+        const paginacionUsuarios = { currentPage: 1 };
+
+        function abrirEditSedeModal(id, nombre, ciudad, direccion) {
+            document.getElementById('edit-sede-id').value = id;
+            document.getElementById('edit-sede-nombre').value = nombre;
+            document.getElementById('edit-sede-ciudad').value = ciudad;
+            document.getElementById('edit-sede-direccion').value = direccion;
+            editSedeModal.classList.add('active');
+        }
+
+        function cerrarEditSedeModal() {
+            editSedeModal.classList.remove('active');
+        }
+
+        function abrirEditAreaModal(id, nombre, sedeNombre) {
+            document.getElementById('edit-area-id').value = id;
+            document.getElementById('edit-area-nombre').value = nombre;
+            document.getElementById('edit-area-sede').value = sedeNombre || 'Global';
+            editAreaModal.classList.add('active');
+        }
+
+        function cerrarEditAreaModal() {
+            editAreaModal.classList.remove('active');
+        }
+
+        function filtrarUsuarios() {
+            const query = document.getElementById('searchUserQuery').value.toLowerCase().trim();
+            const rows = document.querySelectorAll('.user-row');
+            let matchesCount = 0;
+            rows.forEach(row => {
+                const nombre = row.getAttribute('data-nombre');
+                const correo = row.getAttribute('data-correo');
+                if (!query || nombre.includes(query) || correo.includes(query)) {
+                    row.setAttribute('data-visible-by-filter', 'true');
+                    matchesCount++;
+                } else {
+                    row.setAttribute('data-visible-by-filter', 'false');
+                    row.style.display = 'none';
+                }
+            });
+
+            // Manejar fila de datos vacíos para usuarios
+            const tableBody = document.querySelector('#registeredUsersTable tbody');
+            let noDataRow = document.getElementById('users-no-data-row');
+            if (matchesCount === 0) {
+                if (!noDataRow) {
+                    noDataRow = document.createElement('tr');
+                    noDataRow.id = 'users-no-data-row';
+                    noDataRow.innerHTML = `<td colspan="5" class="no-data">No se encontraron usuarios con los filtros aplicados.</td>`;
+                    tableBody.appendChild(noDataRow);
+                } else {
+                    noDataRow.style.display = '';
+                }
+            } else {
+                if (noDataRow) {
+                    noDataRow.style.display = 'none';
+                }
+            }
+
+            aplicarPaginacion('user-row', 'admin-users-pagination', 5, paginacionUsuarios);
+        }
+
+        // Inicializar el valor previo de todos los selectores al cargar la página
+        document.addEventListener("DOMContentLoaded", () => {
+            document.querySelectorAll('.status-select').forEach(select => {
+                select.dataset.prevVal = select.value;
+                select.addEventListener('focus', function() {
+                    this.dataset.prevVal = this.value;
+                });
+            });
+
+            // Lógica para mostrar/ocultar el selector de sedes en la creación de usuarios
+            const regRolSelect = document.getElementById('reg-rol');
+            const regSedeGroup = document.getElementById('reg-sede-group');
+            const regSedeSelect = document.getElementById('reg-sede');
+            if (regRolSelect && regSedeGroup && regSedeSelect) {
+                regRolSelect.addEventListener('change', function() {
+                    if (this.value === 'funcionario') {
+                        regSedeGroup.style.display = 'block';
+                        regSedeSelect.required = true;
+                    } else {
+                        regSedeGroup.style.display = 'none';
+                        regSedeSelect.required = false;
+                        regSedeSelect.value = '';
+                    }
+                });
+            }
+
+            // Inicializar paginaciones
+            filtrarTabla();
+            filtrarUsuarios();
+        });
+
+        // 1. Interceptar el cambio de estado para requerir comentario de cierre al resolver mediante el modal
+        function confirmarEstado(selectElement) {
+            const nuevoEstado = selectElement.value;
+            const form = selectElement.form;
+
+            // Inicializar dataset.prevVal por si acaso
+            if (!selectElement.dataset.prevVal) {
+                selectElement.dataset.prevVal = selectElement.options[selectElement.selectedIndex].defaultSelected ? selectElement.value : 'Pendiente';
+            }
+
+            if (nuevoEstado === 'Resuelto') {
+                activeSelectElement = selectElement;
+                const incId = form.querySelector('input[name="id"]').value;
+                const folioStr = '#' + String(incId).padStart(3, '0');
+                
+                // Configurar datos dentro del modal personalizado
+                document.getElementById('res-folio-title').innerText = folioStr;
+                document.getElementById('resolve-inc-id').value = incId;
+                document.getElementById('resolve-comentario').value = '';
+                
+                // Abrir el modal web
+                resolveModal.classList.add('active');
+            } else {
+                // Si cambia a cualquier otro estado (Pendiente / En Proceso), se envía el formulario directamente
+                selectElement.dataset.prevVal = nuevoEstado;
+                form.submit();
+            }
+        }
+
+        // Cancelar el modal de cierre y restaurar el valor anterior en el select
+        function cancelarResolucion() {
+            if (activeSelectElement) {
+                activeSelectElement.value = activeSelectElement.dataset.prevVal || 'Pendiente';
+            }
+            resolveModal.classList.remove('active');
+            activeSelectElement = null;
+        }
+
+        // 2. Alternar pestañas de estado (General, Pendientes, Completados)
+        function filtrarEstado(estado) {
+            // Activar paneles principales e interacciones
+            document.getElementById('admin-filter-bar').style.display = '';
+            document.getElementById('admin-table-container').style.display = '';
+            document.getElementById('analytics-section').style.display = 'none';
+
+            document.getElementById('tab-all').classList.remove('active');
+            document.getElementById('tab-pendientes').classList.remove('active', 'pendientes-tab');
+            document.getElementById('tab-completados').classList.remove('active', 'completados-tab');
+            document.getElementById('tab-analytics').classList.remove('active');
+
+            if (estado === 'Todos') {
+                document.getElementById('tab-all').classList.add('active');
+            } else if (estado === 'Pendiente') {
+                document.getElementById('tab-pendientes').classList.add('active', 'pendientes-tab');
+            } else if (estado === 'Completados') {
+                document.getElementById('tab-completados').classList.add('active', 'completados-tab');
+            }
+
+            filtroEstadoActivo = estado;
+            filtrarTabla();
+        }
+
+        // Mostrar la pestaña y sección exclusiva de Analíticas y Gráficas
+        function mostrarSeccionAnaliticas() {
+            // Ocultar filtros y tabla principal
+            document.getElementById('admin-filter-bar').style.display = 'none';
+            document.getElementById('admin-table-container').style.display = 'none';
+            
+            // Mostrar la sección de analíticas
+            document.getElementById('analytics-section').style.display = '';
+
+            // Quitar clase activa de pestañas de filtrado y ponerla en analíticas
+            document.getElementById('tab-all').classList.remove('active');
+            document.getElementById('tab-pendientes').classList.remove('active', 'pendientes-tab');
+            document.getElementById('tab-completados').classList.remove('active', 'completados-tab');
+            
+            document.getElementById('tab-analytics').classList.add('active');
+        }
+
+        // Parseador de fecha chilena "dd/mm/aaaa, hh:mm:ss" a Objeto Date
+        function parsearFechaChile(fechaStr) {
+            try {
+                const soloFecha = fechaStr.split(',')[0].trim();
+                const partes = soloFecha.split('/');
+                if (partes.length === 3) {
+                    return new Date(parseInt(partes[2]), parseInt(partes[1]) - 1, parseInt(partes[0]));
+                }
+                const partesConGuion = soloFecha.split('-');
+                if (partesConGuion.length === 3) {
+                    return new Date(parseInt(partesConGuion[2]), parseInt(partesConGuion[1]) - 1, parseInt(partesConGuion[0]));
+                }
+            } catch (e) {
+                console.error("Error al parsear fecha:", e);
+            }
+            return null;
+        }
+
+        // 3. Filtros cruzados (Buscador + Fechas + Pestaña de Estado + Sede)
+        function filtrarTabla() {
+            const query = document.getElementById('searchQuery').value.toLowerCase().trim();
+            const dateFromStr = document.getElementById('dateFrom').value;
+            const dateToStr = document.getElementById('dateTo').value;
+            const filterSedeSelect = document.getElementById('filterSede');
+            const filterSede = filterSedeSelect ? filterSedeSelect.value : 'Todas';
+
+            const dateFrom = dateFromStr ? new Date(dateFromStr + 'T00:00:00') : null;
+            const dateTo = dateToStr ? new Date(dateToStr + 'T23:59:59') : null;
+
+            const rows = document.querySelectorAll('.incident-row');
+            let visiblesCount = 0;
+
+            // Recalcular métricas en tiempo real según el filtro de sede seleccionado
+            let totalVal = 0;
+            let pendientesVal = 0;
+            let procesoVal = 0;
+            let resueltosVal = 0;
+
+            rows.forEach(row => {
+                const id = row.id.replace('row-', '');
+                const detailsRow = document.getElementById('details-row-' + id);
+                const emisor = row.getAttribute('data-emisor');
+                const asunto = row.getAttribute('data-asunto');
+                const estado = row.getAttribute('data-estado');
+                const fechaStr = row.getAttribute('data-fecha');
+                const sede = row.getAttribute('data-sede') || 'Sede Puerto Montt';
+
+                // Calcular métricas basadas puramente en la sede (si coincide)
+                if (filterSede === 'Todas' || sede === filterSede) {
+                    totalVal++;
+                    if (estado === 'Pendiente') {
+                        pendientesVal++;
+                    } else if (estado === 'En Proceso') {
+                        procesoVal++;
+                    } else if (estado === 'Resuelto') {
+                        resueltosVal++;
+                    }
+                }
+
+                let cumpleEstado = false;
+                if (filtroEstadoActivo === 'Todos') {
+                    cumpleEstado = true;
+                } else if (filtroEstadoActivo === 'Pendiente') {
+                    cumpleEstado = (estado === 'Pendiente');
+                } else if (filtroEstadoActivo === 'Completados') {
+                    cumpleEstado = (estado === 'En Proceso' || estado === 'Resuelto');
+                }
+
+                const cumpleTexto = !query || emisor.includes(query) || asunto.includes(query);
+                const cumpleSede = (filterSede === 'Todas' || sede === filterSede);
+
+                let cumpleFecha = true;
+                if (dateFrom || dateTo) {
+                    const rowDate = parsearFechaChile(fechaStr);
+                    if (rowDate) {
+                        if (dateFrom && rowDate < dateFrom) cumpleFecha = false;
+                        if (dateTo && rowDate > dateTo) cumpleFecha = false;
+                    } else {
+                        cumpleFecha = false;
+                    }
+                }
+
+                if (cumpleEstado && cumpleTexto && cumpleFecha && cumpleSede) {
+                    row.setAttribute('data-visible-by-filter', 'true');
+                    visiblesCount++;
+                } else {
+                    row.setAttribute('data-visible-by-filter', 'false');
+                    row.style.display = 'none';
+                    // Al ocultar la fila principal, ocultamos también sus detalles y reseteamos el botón
+                    if (detailsRow) {
+                        detailsRow.style.display = 'none';
+                        const btn = document.getElementById('btn-ver-mas-' + id);
+                        if (btn) btn.innerText = 'Ver más';
+                    }
+                }
+            });
+
+            // Actualizar tarjetas de métricas
+            const metricTotal = document.getElementById('metric-total');
+            const metricPendientes = document.getElementById('metric-pendientes');
+            const metricProceso = document.getElementById('metric-proceso');
+            const metricResueltos = document.getElementById('metric-resueltos');
+
+            if (metricTotal) metricTotal.innerText = totalVal;
+            if (metricPendientes) metricPendientes.innerText = pendientesVal;
+            if (metricProceso) metricProceso.innerText = procesoVal;
+            if (metricResueltos) metricResueltos.innerText = resueltosVal;
+
+            const noDataMsgRow = document.querySelector('.no-data-row');
+            if (visiblesCount === 0) {
+                if (!noDataMsgRow) {
+                    const tbody = document.querySelector('#incidentsTable tbody');
+                    const tr = document.createElement('tr');
+                    tr.className = 'no-data-row';
+                    tr.innerHTML = `<td colspan="7" class="no-data">No se encontraron reportes con los filtros aplicados.</td>`;
+                    tbody.appendChild(tr);
+                } else {
+                    noDataMsgRow.style.display = '';
+                }
+            } else if (noDataMsgRow) {
+                noDataMsgRow.style.display = 'none';
+            }
+
+            // Aplicar paginación a la lista maestra de incidencias
+            aplicarPaginacion('incident-row', 'admin-incidents-pagination', 5, paginacionAdmin, true);
+        }
+
+        // 4. Desplegar / Contraer fila de detalles (Acordeón)
+        function toggleRowDetails(id) {
+            const detailsRow = document.getElementById('details-row-' + id);
+            const btn = document.getElementById('btn-ver-mas-' + id);
+            
+            if (detailsRow.style.display === 'none') {
+                // Colapsar cualquier otra fila que esté abierta para mantener orden (Efecto Acordeón)
+                document.querySelectorAll('.details-row').forEach(row => {
+                    row.style.display = 'none';
+                });
+                document.querySelectorAll('[id^="btn-ver-mas-"]').forEach(b => {
+                    b.innerText = 'Ver más';
+                });
+                
+                // Mostrar la seleccionada
+                detailsRow.style.display = 'table-row';
+                btn.innerText = 'Ver menos';
+            } else {
+                detailsRow.style.display = 'none';
+                btn.innerText = 'Ver más';
+            }
+        }
+
+        // 5. Visualizador de fotos de evidencia en tamaño grande
+        function abrirFotoGrande(src) {
+            photoModalImg.src = src;
+            photoModal.classList.add('active');
+        }
+
+        function cerrarFotoGrande() {
+            photoModal.classList.remove('active');
+            setTimeout(() => { photoModalImg.src = ''; }, 300); // Limpia tras animación
+        }
+
+        // ==========================================
+        // ALERTA DE NUEVAS INCIDENCIAS (POLLING CLIENT-SIDE)
+        // ==========================================
+        
+        // Obtenemos el ID máximo cargado inicialmente desde EJS
+        let ultimoIdConocido = <%= incidencias.length > 0 ? incidencias[0].id : 0 %>;
+
+        // Consultar cada 10 segundos al endpoint del backend si hay incidencias nuevas
+        setInterval(async () => {
+            try {
+                const response = await fetch(`/admin/incidencias/nuevas?ultimoId=${ultimoIdConocido}`);
+                if (response.ok) {
+                    const data = await response.json();
+                    if (data.nuevas) {
+                        mostrarAlertaNuevasIncidencias(data.count);
+                        // IMPORTANTE: Actualizamos el último ID conocido al máximo detectado,
+                        // para que si se ignora el banner no vuelva a alertar sobre los mismos reportes.
+                        ultimoIdConocido = data.maxId;
+                    }
+                }
+            } catch (error) {
+                console.error("Error al consultar nuevas incidencias en polling:", error);
+            }
+        }, 10000); // 10 segundos
+
+        function mostrarAlertaNuevasIncidencias(count) {
+            // Si ya existe la alerta flotante, no creamos otra
+            let banner = document.getElementById('notif-banner');
+            if (!banner) {
+                banner = document.createElement('div');
+                banner.id = 'notif-banner';
+                banner.className = 'notification-banner';
+                document.body.appendChild(banner);
+            }
+
+            banner.innerHTML = `
+                <div class="title">🔔 ¡Nuevos Reportes!</div>
+                <div class="body">Hay ${count} nueva(s) incidencia(s) ingresada(s) en el campus.</div>
+                <div class="actions">
+                    <button class="btn-action" onclick="cerrarAlerta()">Ignorar</button>
+                    <button class="btn-action reload" onclick="window.location.reload()">Ver Reportes</button>
+                </div>
+            `;
+        }
+
+        function cerrarAlerta() {
+            const banner = document.getElementById('notif-banner');
+            if (banner) {
+                banner.remove();
+            }
+        }
+
+        // Función de paginación genérica
+        function aplicarPaginacion(rowClass, containerId, itemsPerPage, estadoPaginacion, esAdminIncidente = false) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+
+            const allRows = Array.from(document.querySelectorAll('.' + rowClass));
+            const matches = allRows.filter(row => row.getAttribute('data-visible-by-filter') === 'true');
+            
+            const totalMatches = matches.length;
+            const totalPages = Math.ceil(totalMatches / itemsPerPage);
+
+            if (estadoPaginacion.currentPage > totalPages) {
+                estadoPaginacion.currentPage = 1;
+            }
+            if (estadoPaginacion.currentPage < 1) {
+                estadoPaginacion.currentPage = 1;
+            }
+
+            // Loop through all rows to apply display style
+            allRows.forEach(row => {
+                const isMatch = row.getAttribute('data-visible-by-filter') === 'true';
+                if (!isMatch) {
+                    row.style.display = 'none';
+                    return;
+                }
+
+                const indexInMatches = matches.indexOf(row);
+                const startIndex = (estadoPaginacion.currentPage - 1) * itemsPerPage;
+                const endIndex = startIndex + itemsPerPage - 1;
+
+                if (indexInMatches >= startIndex && indexInMatches <= endIndex) {
+                    row.style.display = '';
+                } else {
+                    row.style.display = 'none';
+                    // If it is admin incident table, make sure details row is also hidden when main row is not on the page
+                    if (esAdminIncidente) {
+                        const id = row.id.replace('row-', '');
+                        const detailsRow = document.getElementById('details-row-' + id);
+                        if (detailsRow) {
+                            detailsRow.style.display = 'none';
+                            const btn = document.getElementById('btn-ver-mas-' + id);
+                            if (btn) btn.innerText = 'Ver más';
+                        }
+                    }
+                }
+            });
+
+            // Render pagination buttons
+            container.innerHTML = '';
+            if (totalPages <= 1) {
+                return; // No pagination controls needed if only 1 page or empty
+            }
+
+            // Anterior button
+            const prevBtn = document.createElement('button');
+            prevBtn.className = 'pagination-btn';
+            prevBtn.innerText = '◀';
+            prevBtn.disabled = (estadoPaginacion.currentPage === 1);
+            prevBtn.onclick = () => {
+                estadoPaginacion.currentPage--;
+                if (rowClass === 'incident-row') filtrarTabla();
+                else if (rowClass === 'user-row') filtrarUsuarios();
+            };
+            container.appendChild(prevBtn);
+
+            // Page numbers
+            for (let i = 1; i <= totalPages; i++) {
+                const pageBtn = document.createElement('button');
+                pageBtn.className = 'pagination-btn' + (estadoPaginacion.currentPage === i ? ' active' : '');
+                pageBtn.innerText = i;
+                pageBtn.onclick = () => {
+                    estadoPaginacion.currentPage = i;
+                    if (rowClass === 'incident-row') filtrarTabla();
+                    else if (rowClass === 'user-row') filtrarUsuarios();
+                };
+                container.appendChild(pageBtn);
+            }
+
+            // Siguiente button
+            const nextBtn = document.createElement('button');
+            nextBtn.className = 'pagination-btn';
+            nextBtn.innerText = '▶';
+            nextBtn.disabled = (estadoPaginacion.currentPage === totalPages);
+            nextBtn.onclick = () => {
+                estadoPaginacion.currentPage++;
+                if (rowClass === 'incident-row') filtrarTabla();
+                else if (rowClass === 'user-row') filtrarUsuarios();
+            };
+            container.appendChild(nextBtn);
+        }
+    </script>
+</body>
+</html>

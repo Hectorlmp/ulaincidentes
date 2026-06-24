@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Portal Estudiante - Ulagos Incidencias</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <!-- Encabezado con información de sesión -->
+    <header>
+        <div class="nav-container">
+            <div class="logo-group">
+                <img src="/img/ulalogo.png" alt="Logo Ulagos" class="logo-image">
+                <div class="logo-text">
+                    <h1>Ulagos Incidencias</h1>
+                    <span>Portal Estudiante</span>
+                </div>
+            </div>
+            <div class="user-nav-info">
+                <div class="user-badge">
+                    <span>👤 <%= usuario.nombre %></span>
+                    <span class="role estudiante"><%= usuario.rol %></span>
+                </div>
+                <a href="/logout" class="btn-logout">Cerrar Sesión</a>
+            </div>
+        </div>
+    </header>
+
+    <div class="container">
+        <!-- Layout de dos columnas: Formulario a la izquierda, Historial a la derecha -->
+        <div class="dashboard-layout">
+            
+            <!-- Columna Izquierda: Formulario de Incidencias -->
+            <aside class="card">
+                <h3 class="card-title">🚨 Reportar Incidencia</h3>
+                
+                <% if (typeof successMsg !== 'undefined' && successMsg) { %>
+                    <div class="alert-success">
+                        <%= successMsg %>
+                    </div>
+                <% } %>
+
+                <!-- Formulario configurado con multipart/form-data para subir archivos -->
+                <form id="incidentForm" action="/estudiante/incidencias" method="POST" enctype="multipart/form-data">
+                    
+                    <!-- Campo inteligente: nombre de sesión -->
+                    <div class="form-group">
+                        <label>Nombre del Reportante</label>
+                        <input type="text" class="form-control" value="<%= usuario.nombre %>" readonly>
+                    </div>
+
+                    <!-- Campo inteligente: correo de sesión -->
+                    <div class="form-group">
+                        <label>Correo Institucional</label>
+                        <input type="text" class="form-control" value="<%= usuario.correo %>" readonly>
+                    </div>
+
+                    <!-- Título de la Incidencia -->
+                    <div class="form-group">
+                        <label for="titulo">Título de la Incidencia (Asunto)</label>
+                        <input 
+                            type="text" 
+                            id="titulo" 
+                            name="titulo" 
+                            class="form-control" 
+                            placeholder="Ej: Foco quemado, Proyector no enciende" 
+                            required
+                        >
+                    </div>
+
+                    <!-- Prioridad de la Incidencia (Nueva Mejora) -->
+                    <div class="form-group">
+                        <label for="prioridad">Prioridad (Nivel de Urgencia)</label>
+                        <select id="prioridad" name="prioridad" class="form-control" required>
+                            <option value="Baja">Baja</option>
+                            <option value="Media" selected>Media</option>
+                            <option value="Alta">Alta</option>
+                        </select>
+                    </div>
+
+                    <!-- Sede de la Universidad -->
+                    <div class="form-group">
+                        <label for="sede">Sede / Campus</label>
+                        <select id="sede" name="sede" class="form-control" required>
+                            <option value="" disabled selected>-- Seleccione la sede --</option>
+                            <% 
+                                // Agrupar sedes por ciudad
+                                const sedesPorCiudad = {};
+                                sedes.forEach(s => {
+                                    if (!sedesPorCiudad[s.ciudad]) {
+                                        sedesPorCiudad[s.ciudad] = [];
+                                    }
+                                    sedesPorCiudad[s.ciudad].push(s);
+                                });
+                                Object.keys(sedesPorCiudad).forEach(ciudad => {
+                            %>
+                                <optgroup label="Ciudad: <%= ciudad %>">
+                                    <% sedesPorCiudad[ciudad].forEach(s => { %>
+                                        <option value="<%= s.nombre %>"><%= s.nombre %> (<%= s.direccion %>)</option>
+                                    <% }); %>
+                                </optgroup>
+                            <% }); %>
+                        </select>
+                    </div>
+
+                    <!-- Categoría Dinámica -->
+                    <div class="form-group">
+                        <label for="categoria">Tipo de Incidencia (Categoría)</label>
+                        <select id="categoria" name="categoria" class="form-control" required>
+                            <option value="" disabled selected>-- Seleccione una categoría --</option>
+                            <% categorias.forEach(cat => { %>
+                                <option value="<%= cat.nombre %>"><%= cat.nombre %></option>
+                            <% }); %>
+                        </select>
+                    </div>
+
+                    <!-- Área Dinámica -->
+                    <div class="form-group">
+                        <label for="area">Área de la Universidad (Ubicación)</label>
+                        <select id="area" name="area" class="form-control" required disabled>
+                            <option value="" disabled selected>-- Seleccione la ubicación --</option>
+                            <% areas.forEach(ar => { %>
+                                <option value="<%= ar.nombre %>" data-sede="<%= ar.sede_nombre || 'Global' %>"><%= ar.nombre %></option>
+                            <% }); %>
+                        </select>
+                    </div>
+
+                    <!-- Descripción Detallada -->
+                    <div class="form-group">
+                        <label for="descripcion">Descripción del Problema</label>
+                        <textarea 
+                            id="descripcion" 
+                            name="descripcion" 
+                            class="form-control" 
+                            placeholder="Por favor, describe en detalle la situación para poder gestionar el soporte..." 
+                            required
+                        ></textarea>
+                    </div>
+
+                    <!-- Adjuntar Fotografía (Nueva Mejora Segura) -->
+                    <div class="form-group">
+                        <label for="foto">Adjuntar Fotografía (Opcional - Máx. 5MB, solo fotos)</label>
+                        <input 
+                            type="file" 
+                            id="foto" 
+                            name="foto" 
+                            class="form-control" 
+                            accept="image/png, image/jpeg, image/jpg, image/webp, image/gif"
+                        >
+                        <span style="font-size: 0.75rem; color: var(--text-muted); display: block; margin-top: 4px;">
+                            Formatos permitidos: PNG, JPG, JPEG, WEBP, GIF.
+                        </span>
+                    </div>
+
+                    <!-- Botones de Acción: Vista Previa y Envío -->
+                    <button type="button" class="btn btn-primary" style="margin-bottom: 0.75rem;" onclick="abrirVistaPrevia()">
+                        🔍 Ver Vista Previa
+                    </button>
+                    <button type="submit" class="btn btn-accent">
+                        🚀 Enviar Reporte
+                    </button>
+                </form>
+            </aside>
+
+            <!-- Columna Derecha: Historial Personal de Reportes -->
+            <main class="card">
+                <h3 class="card-title">📋 Mi Historial de Reportes</h3>
+                
+                <!-- Barra de Búsqueda y Filtro de Estado para Estudiantes -->
+                <div class="filter-bar" style="display: flex; gap: 0.75rem; margin-bottom: 1rem; flex-wrap: wrap;">
+                    <div style="flex: 1; min-width: 200px;">
+                        <input 
+                            type="text" 
+                            id="studentSearchQuery" 
+                            class="form-control" 
+                            placeholder="🔍 Buscar por asunto o descripción..."
+                            onkeyup="filtrarHistorialEstudiante()"
+                        >
+                    </div>
+                    <div style="width: 180px;">
+                        <select 
+                            id="studentFilterEstado" 
+                            class="form-control" 
+                            onchange="filtrarHistorialEstudiante()"
+                        >
+                            <option value="Todos">Todos los Estados</option>
+                            <option value="Pendiente">Pendiente</option>
+                            <option value="En Proceso">En Proceso</option>
+                            <option value="Resuelto">Resuelto</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div class="table-container">
+                    <table id="studentHistoryTable">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Fecha</th>
+                                <th>Incidencia</th>
+                                <th>Categoría / Área</th>
+                                <th>Prioridad</th>
+                                <th>Evidencia</th>
+                                <th>Estado</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% if (incidencias.length === 0) { %>
+                                <tr>
+                                    <td colspan="7" class="no-data">
+                                        No has reportado incidencias aún. ¡Usa el formulario para alertar al soporte!
+                                    </td>
+                                </tr>
+                            <% } else { %>
+                                <% incidencias.forEach(inc => { %>
+                                    <tr class="student-incident-row" data-texto="<%= (inc.titulo + ' ' + inc.descripcion).toLowerCase() %>" data-estado="<%= inc.estado %>">
+                                        <td><strong>#<%= String(inc.id).padStart(3, '0') %></strong></td>
+                                        <td><span style="font-size: 0.8rem; color: var(--text-muted);"><%= inc.fecha %></span></td>
+                                        <td>
+                                            <div style="font-weight: 600;"><%= inc.titulo %></div>
+                                            <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;">
+                                                <%= inc.descripcion %>
+                                            </div>
+                                            <% if (inc.comentario_cierre) { %>
+                                                <div style="font-size: 0.8rem; color: var(--accent); margin-top: 6px; padding: 4px 8px; background: rgba(16, 185, 129, 0.08); border-left: 3px solid var(--accent); border-radius: 2px;">
+                                                    <strong>Mensaje de Cierre:</strong> <%= inc.comentario_cierre %>
+                                                    <% if (inc.resuelto_por) { %>
+                                                        <br><span style="font-size: 0.72rem; color: var(--text-muted); display: block; margin-top: 2px;">Atendido por: <strong><%= inc.resuelto_por %></strong></span>
+                                                    <% } %>
+                                                </div>
+                                            <% } %>
+
+                                            <!-- Línea de tiempo de trazabilidad (Actividad) -->
+                                            <div style="margin-top: 12px; border-top: 1px dashed var(--border-color); padding-top: 10px;">
+                                                <details class="trazabilidad-details">
+                                                    <summary style="font-size: 0.75rem; color: var(--primary); font-weight: 700; cursor: pointer; text-transform: uppercase; outline: none;">
+                                                        📋 Ver Trazabilidad del Reporte
+                                                    </summary>
+                                                    <div class="timeline" style="margin-top: 10px;">
+                                                        <% 
+                                                            const miHistorial = historial.filter(h => h.incidencia_id === inc.id);
+                                                            miHistorial.forEach(h => {
+                                                                let badgeClass = h.estado_nuevo === 'En Proceso' ? 'proceso' : (h.estado_nuevo === 'Resuelto' ? 'resuelto' : 'pendiente');
+                                                        %>
+                                                            <div class="timeline-item">
+                                                                <div class="timeline-badge <%= badgeClass %>"></div>
+                                                                <div class="timeline-content">
+                                                                    <div class="timeline-header">
+                                                                        <span>👤 <strong><%= h.usuario_nombre %></strong></span>
+                                                                        <span>🕒 <%= h.fecha %></span>
+                                                                    </div>
+                                                                    <div class="timeline-text">
+                                                                        Movimiento a <span class="badge <%= badgeClass %>" style="padding: 1px 3px; font-size: 0.65rem;"><%= h.estado_nuevo %></span>
+                                                                        <div style="margin-top: 2px; color: var(--text-main);"><%= h.comentario %></div>
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                        <% }); %>
+                                                    </div>
+                                                </details>
+                                            </div>
+                                        </td>
+                                        <td>
+                                            <div><%= inc.categoria %></div>
+                                            <div style="font-size: 0.75rem; color: var(--accent);"><%= inc.area %></div>
+                                            <div style="font-size: 0.75rem; color: var(--primary); font-weight: 500; margin-top: 2px;">🏫 <%= inc.sede || 'Sede Puerto Montt' %></div>
+                                        </td>
+                                        <td>
+                                            <span class="badge prioridad-<%= inc.prioridad.toLowerCase() %>">
+                                                <%= inc.prioridad %>
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <!-- Miniatura de la foto o texto informativo -->
+                                            <% if (inc.foto) { %>
+                                                <img 
+                                                    src="/uploads/<%= inc.foto %>" 
+                                                    alt="Evidencia" 
+                                                    style="width: 38px; height: 38px; object-fit: cover; border-radius: 4px; border: 1px solid var(--border-color); cursor: pointer;"
+                                                    onclick="abrirFotoGrande('/uploads/<%= inc.foto %>')"
+                                                >
+                                            <% } else { %>
+                                                <span style="color: var(--text-muted); font-size: 0.85rem;">—</span>
+                                            <% } %>
+                                        </td>
+                                        <td>
+                                            <% if (inc.estado === 'Pendiente') { %>
+                                                <span class="badge pendiente">Pendiente</span>
+                                            <% } else if (inc.estado === 'En Proceso') { %>
+                                                <span class="badge proceso">En Proceso</span>
+                                            <% } else { %>
+                                                <span class="badge resuelto">Resuelto</span>
+                                            <% } %>
+                                        </td>
+                                    </tr>
+                                <% }); %>
+                            <% } %>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="pagination-container" id="student-pagination"></div>
+            </main>
+
+        </div>
+    </div>
+
+    <!-- ==========================================
+       MODALES FLOTANTES (POPUP)
+       ========================================== -->
+
+    <!-- Modal de Vista Previa del Reporte -->
+    <div id="previewModal" class="modal-overlay">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h4>🔍 Vista Previa del Reporte</h4>
+                <button type="button" class="modal-close" onclick="cerrarVistaPrevia()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="modal-detail-grid">
+                    <div>
+                        <span class="modal-label">Título / Asunto</span>
+                        <span id="prev-titulo" class="modal-value" style="font-weight:600;"></span>
+                    </div>
+                    <div>
+                        <span class="modal-label">Prioridad</span>
+                        <span id="prev-prioridad" class="badge"></span>
+                    </div>
+                    <div>
+                        <span class="modal-label">Sede / Campus</span>
+                        <span id="prev-sede" class="modal-value" style="font-weight:600; color: var(--primary);"></span>
+                    </div>
+                    <div>
+                        <span class="modal-label">Categoría</span>
+                        <span id="prev-categoria" class="modal-value"></span>
+                    </div>
+                    <div>
+                        <span class="modal-label">Ubicación</span>
+                        <span id="prev-area" class="modal-value"></span>
+                    </div>
+                </div>
+                
+                <div style="margin-top: 1rem;">
+                    <span class="modal-label">Descripción del Problema</span>
+                    <div id="prev-descripcion" class="modal-description"></div>
+                </div>
+
+                <div style="margin-top: 1rem;">
+                    <span class="modal-label">Fotografía de Respaldo</span>
+                    <div id="prev-foto-container"></div>
+                </div>
+
+                <!-- Botones de Confirmación dentro del Modal -->
+                <div style="display: flex; gap: 1rem; margin-top: 2rem;">
+                    <button type="button" class="btn" style="background: #f1f5f9; color: var(--text-main); border: 1px solid var(--border-color);" onclick="cerrarVistaPrevia()">
+                        Volver a Editar
+                    </button>
+                    <button type="button" class="btn btn-accent" onclick="confirmarYEnviar()">
+                        Confirmar y Enviar
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal para Ver Foto Grande -->
+    <div id="photoModal" class="modal-overlay">
+        <div class="modal-card" style="max-width: 500px;">
+            <div class="modal-header">
+                <h4>🖼️ Evidencia Adjunta</h4>
+                <button type="button" class="modal-close" onclick="cerrarFotoGrande()">&times;</button>
+            </div>
+            <div class="modal-body text-center">
+                <img id="photoModalImg" src="" alt="Evidencia Ampliada" style="max-width: 100%; max-height: 400px; border-radius: 8px; border: 1px solid var(--border-color); box-shadow: var(--shadow-lg);">
+            </div>
+        </div>
+    </div>
+
+    <!-- ==========================================
+       JAVASCRIPT CLIENT-SIDE (INTERACTIVIDAD Y CONTROL SEGURO)
+       ========================================== -->
+    <script>
+        const form = document.getElementById('incidentForm');
+        const previewModal = document.getElementById('previewModal');
+        const photoModal = document.getElementById('photoModal');
+        const photoModalImg = document.getElementById('photoModalImg');
+
+        // Validaciones del Lado del Cliente y Carga de Vista Previa
+        function abrirVistaPrevia() {
+            const titulo = document.getElementById('titulo').value.trim();
+            const sede = document.getElementById('sede').value;
+            const categoria = document.getElementById('categoria').value;
+            const area = document.getElementById('area').value;
+            const descripcion = document.getElementById('descripcion').value.trim();
+            const prioridad = document.getElementById('prioridad').value;
+            const fotoInput = document.getElementById('foto');
+
+            // 1. Validar campos obligatorios
+            if (!titulo || !sede || !categoria || !area || !descripcion) {
+                alert('⚠️ Por favor, completa todos los campos del reporte (Título, Sede, Categoría, Ubicación y Descripción) antes de ver la vista previa.');
+                return;
+            }
+
+            // 2. Validar restricciones del archivo (Tipos y Peso de forma segura en el cliente)
+            if (fotoInput.files.length > 0) {
+                const file = fotoInput.files[0];
+                const tiposPermitidos = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'];
+                
+                if (!tiposPermitidos.includes(file.type)) {
+                    alert('❌ Archivo denegado: Solo se permiten imágenes (PNG, JPG, JPEG, WEBP o GIF).');
+                    fotoInput.value = ''; // Limpiar input
+                    return;
+                }
+
+                if (file.size > 5 * 1024 * 1024) { // 5 Megabytes
+                    alert('❌ Archivo demasiado pesado: La fotografía no debe superar el tamaño límite de 5 MB.');
+                    fotoInput.value = ''; // Limpiar input
+                    return;
+                }
+            }
+
+            // 3. Rellenar datos de texto en el Modal
+            document.getElementById('prev-titulo').innerText = titulo;
+            document.getElementById('prev-sede').innerText = sede;
+            document.getElementById('prev-categoria').innerText = categoria;
+            document.getElementById('prev-area').innerText = area;
+            document.getElementById('prev-descripcion').innerText = descripcion;
+
+            // Rellenar badge de prioridad
+            const badgePrioridad = document.getElementById('prev-prioridad');
+            badgePrioridad.innerText = prioridad;
+            badgePrioridad.className = `badge prioridad-${prioridad.toLowerCase()}`;
+
+            // 4. Leer y desplegar imagen en tiempo real mediante FileReader
+            const containerFoto = document.getElementById('prev-foto-container');
+            containerFoto.innerHTML = ''; // Limpiar contenido previo
+
+            if (fotoInput.files.length > 0) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const img = document.createElement('img');
+                    img.src = e.target.result;
+                    img.alt = 'Vista Previa';
+                    
+                    const div = document.createElement('div');
+                    div.className = 'modal-photo-container';
+                    div.appendChild(img);
+                    
+                    containerFoto.appendChild(div);
+                };
+                reader.readAsDataURL(fotoInput.files[0]);
+            } else {
+                const divVacio = document.createElement('div');
+                divVacio.className = 'no-photo-placeholder';
+                divVacio.innerText = 'Sin fotografía adjunta (Reporte textual)';
+                containerFoto.appendChild(divVacio);
+            }
+
+            // Abrir el modal agregando la clase de animación
+            previewModal.classList.add('active');
+        }
+
+        function cerrarVistaPrevia() {
+            previewModal.classList.remove('active');
+        }
+
+        function confirmarYEnviar() {
+            form.submit();
+        }
+
+        // Control del visualizador de fotos históricas
+        function abrirFotoGrande(src) {
+            photoModalImg.src = src;
+            photoModal.classList.add('active');
+        }
+
+        function cerrarFotoGrande() {
+            photoModal.classList.remove('active');
+            setTimeout(() => { photoModalImg.src = ''; }, 300); // Limpia tras animación
+        }
+
+        // Integración de filtros dinámicos Sedes-Areas y búsqueda de historial
+        document.addEventListener('DOMContentLoaded', () => {
+            const sedeSelect = document.getElementById('sede');
+            const areaSelect = document.getElementById('area');
+            if (sedeSelect && areaSelect) {
+                const originalAreaOptions = Array.from(areaSelect.options);
+
+                sedeSelect.addEventListener('change', function() {
+                    const selectedSede = this.value;
+                    
+                    // Limpiar opciones
+                    areaSelect.innerHTML = '';
+                    
+                    // Filtrar opciones
+                    const filteredOptions = originalAreaOptions.filter(opt => {
+                        // Mantener el placeholder vacío
+                        if (opt.value === "") return true;
+                        // Comprobar data-sede (debe coincidir con la sede seleccionada, o ser "Global")
+                        const optSede = opt.getAttribute('data-sede');
+                        return optSede === 'Global' || optSede === selectedSede;
+                    });
+                    
+                    // Agregar las opciones filtradas al select
+                    filteredOptions.forEach(opt => {
+                        areaSelect.appendChild(opt.cloneNode(true));
+                    });
+                    
+                    // Reiniciar el valor del select a vacío
+                    areaSelect.value = "";
+                    
+                    // Habilitar el select
+                    areaSelect.disabled = false;
+                });
+            }
+
+            // Inicializar paginación al cargar
+            filtrarHistorialEstudiante();
+        });
+
+        const paginacionEstudiante = { currentPage: 1 };
+
+        function aplicarPaginacion(rowClass, containerId, itemsPerPage, estadoPaginacion) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+
+            const allRows = Array.from(document.querySelectorAll('.' + rowClass));
+            const matches = allRows.filter(row => row.getAttribute('data-visible-by-filter') === 'true');
+            
+            const totalMatches = matches.length;
+            const totalPages = Math.ceil(totalMatches / itemsPerPage);
+
+            if (estadoPaginacion.currentPage > totalPages) {
+                estadoPaginacion.currentPage = 1;
+            }
+            if (estadoPaginacion.currentPage < 1) {
+                estadoPaginacion.currentPage = 1;
+            }
+
+            // Loop through all rows to apply display style
+            allRows.forEach(row => {
+                const isMatch = row.getAttribute('data-visible-by-filter') === 'true';
+                if (!isMatch) {
+                    row.style.display = 'none';
+                    return;
+                }
+
+                const indexInMatches = matches.indexOf(row);
+                const startIndex = (estadoPaginacion.currentPage - 1) * itemsPerPage;
+                const endIndex = startIndex + itemsPerPage - 1;
+
+                if (indexInMatches >= startIndex && indexInMatches <= endIndex) {
+                    row.style.display = '';
+                } else {
+                    row.style.display = 'none';
+                }
+            });
+
+            // Render pagination buttons
+            container.innerHTML = '';
+            if (totalPages <= 1) {
+                return; // No pagination controls needed if only 1 page or empty
+            }
+
+            // Anterior button
+            const prevBtn = document.createElement('button');
+            prevBtn.className = 'pagination-btn';
+            prevBtn.innerText = '◀';
+            prevBtn.disabled = (estadoPaginacion.currentPage === 1);
+            prevBtn.onclick = () => {
+                estadoPaginacion.currentPage--;
+                filtrarHistorialEstudiante();
+            };
+            container.appendChild(prevBtn);
+
+            // Page numbers
+            for (let i = 1; i <= totalPages; i++) {
+                const pageBtn = document.createElement('button');
+                pageBtn.className = 'pagination-btn' + (estadoPaginacion.currentPage === i ? ' active' : '');
+                pageBtn.innerText = i;
+                pageBtn.onclick = () => {
+                    estadoPaginacion.currentPage = i;
+                    filtrarHistorialEstudiante();
+                };
+                container.appendChild(pageBtn);
+            }
+
+            // Siguiente button
+            const nextBtn = document.createElement('button');
+            nextBtn.className = 'pagination-btn';
+            nextBtn.innerText = '▶';
+            nextBtn.disabled = (estadoPaginacion.currentPage === totalPages);
+            nextBtn.onclick = () => {
+                estadoPaginacion.currentPage++;
+                filtrarHistorialEstudiante();
+            };
+            container.appendChild(nextBtn);
+        }
+
+        function filtrarHistorialEstudiante() {
+            const query = document.getElementById('studentSearchQuery').value.toLowerCase().trim();
+            const estadoFiltro = document.getElementById('studentFilterEstado').value;
+
+            const rows = document.querySelectorAll('.student-incident-row');
+            let visiblesCount = 0;
+
+            rows.forEach(row => {
+                const texto = row.getAttribute('data-texto') || '';
+                const estado = row.getAttribute('data-estado') || '';
+
+                const cumpleEstado = (estadoFiltro === 'Todos' || estado === estadoFiltro);
+                const cumpleTexto = !query || texto.includes(query);
+
+                if (cumpleEstado && cumpleTexto) {
+                    row.setAttribute('data-visible-by-filter', 'true');
+                    visiblesCount++;
+                } else {
+                    row.setAttribute('data-visible-by-filter', 'false');
+                    row.style.display = 'none';
+                }
+            });
+
+            // Manejar fila de datos vacíos en la tabla del estudiante
+            const tableBody = document.querySelector('#studentHistoryTable tbody');
+            let noDataRow = document.getElementById('student-no-data-row');
+            
+            if (visiblesCount === 0) {
+                if (!noDataRow) {
+                    noDataRow = document.createElement('tr');
+                    noDataRow.id = 'student-no-data-row';
+                    noDataRow.innerHTML = `<td colspan="7" class="no-data">No se encontraron reportes con los filtros aplicados.</td>`;
+                    tableBody.appendChild(noDataRow);
+                } else {
+                    noDataRow.style.display = '';
+                }
+            } else {
+                if (noDataRow) {
+                    noDataRow.style.display = 'none';
+                }
+            }
+
+            // Aplicar paginación
+            aplicarPaginacion('student-incident-row', 'student-pagination', 5, paginacionEstudiante);
+        }
+    </script>
+</body>
+</html>

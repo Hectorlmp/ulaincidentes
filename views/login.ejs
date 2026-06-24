@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Acceso - Ulagos Incidencia </title>
+    <!-- Vinculación del estilo global premium -->
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+
+<body>
+    <div class="container">
+        <div class="login-wrapper">
+            <div class="card login-card">
+                <div class="login-header">
+                    <!-- Logo de la universidad -->
+                    <img src="/img/ulalogo.png" alt="Logo Universidad de Los Lagos"
+                        style="max-height: 80px; width: auto; display: block; margin: 0 auto 1.25rem; object-fit: contain;">
+                    <h2>Ulagos Incidencias</h2>
+                    <p>Universidad de Los Lagos</p>
+                </div>
+
+                <!-- Manejo de errores de autenticación -->
+                <% if (typeof error !=='undefined' && error) { %>
+                    <div class="alert-error">
+                        <span>⚠️</span>
+                        <%= error %>
+                    </div>
+                    <% } %>
+
+                        <!-- Formulario de Acceso -->
+                        <form action="/login" method="POST">
+                            <div class="form-group">
+                                <label for="correo">Correo Institucional</label>
+                                <input type="email" id="correo" name="correo" class="form-control"
+                                    placeholder="@alumnos.ulagos.cl" required autocomplete="email">
+                            </div>
+
+                            <div class="form-group">
+                                <label for="contrasena">Contraseña</label>
+                                <input type="password" id="contrasena" name="contrasena" class="form-control"
+                                    placeholder="••••••••" required>
+                            </div>
+
+                            <button type="submit" class="btn btn-primary" style="margin-top: 1rem;">
+                                Iniciar Sesión
+                            </button>
+                        </form>
+
+                        <div class="text-center" style="margin-top: 1.5rem;">
+                            <span style="font-size: 0.8rem; color: var(--text-muted);">
+                            </span>
+                        </div>
+            </div>
+        </div>
+    </div>
+</body>
+
+</html>
